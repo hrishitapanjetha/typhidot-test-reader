@@ -614,6 +614,10 @@ def final_result(row):
         return "Invalid", "; ".join(["no control line"] + reasons)
     if reasons:
         return "Review", "; ".join(reasons)
+    if d == "Negative":
+        fb = [n for n in ("IgG", "IgM") if row.get(n) in ("faint", "strong")]
+        if fb:
+            return d, "faint " + " / ".join(fb) + " band visible, below the Positive threshold; specimen ID verified"
     return d, "line result clear and specimen ID verified"
 
 

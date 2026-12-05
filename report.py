@@ -23,7 +23,7 @@ def lines_text(x):
     seen = [n for n in ("IgG", "IgM") if x[n] and x[n] != "absent"]
     if x["call"] == "Negative":
         if seen:
-            return "C only (possible faint " + " / ".join(seen) + " line, not confirmed)"
+            return "C + faint " + " / ".join(seen) + " band (below the Positive threshold)"
         return "C only"
     if x["call"] == "Positive":
         if not seen:
