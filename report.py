@@ -20,16 +20,7 @@ def lines_text(x):
         return "result window not found"
     if x["decision"] == "Invalid":
         return "C line not found"
-    seen = [n for n in ("IgG", "IgM") if x[n] and x[n] != "absent"]
-    if x["call"] == "Negative":
-        if seen:
-            return "C + faint " + " / ".join(seen) + " band (below the Positive threshold)"
-        return "C only"
-    if x["call"] == "Positive":
-        if not seen:
-            return "C + antibody line (IgG / IgM not separated)"
-        return " + ".join(["C"] + [n + (" (faint)" if x[n] == "faint" else "") for n in seen])
-    return " + ".join(["C"] + [n + (" (faint)" if x[n] == "faint" else "") for n in seen])
+    return x["pattern"] or "C only"
 
 
 def id_text(x):

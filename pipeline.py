@@ -226,6 +226,20 @@ def grade(v, faint_cut=None):
     return "strong" if v >= STRONG else ("faint" if v >= cut else "absent")
 
 
+def describe_lines(call, igg, igm):
+    def lab(n, v):
+        return ("faint " + n) if v == "faint" else n
+    seen = [(n, v) for n, v in (("IgG", igg), ("IgM", igm)) if v in ("faint", "strong")]
+    names = " + ".join(lab(n, v) for n, v in seen)
+    if call == "Negative":
+        return "C only", "C only: no IgG or IgM line"
+    if call == "Positive":
+        if not seen:
+            return "C + antibody line (IgG / IgM not separated)", "Line model sees an antibody line, IgG or IgM not separated: check the window"
+        return "C + " + names, "Antibody line present: " + " + ".join(n for n, _ in seen)
+    return None, None
+
+
 def interpret(c_score, g_score, m_score):
     gg, mg = grade(g_score), grade(m_score)
     if c_score < C_MIN:
@@ -524,6 +538,11 @@ class TyphidotPipeline:
             row.update({"call_thr": rt["call"], "pattern_thr": rt["pattern"], "C_thr": round(tc, 2), "IgG_thr": round(tg, 2), "IgM_thr": round(tm, 2)})
             if row["call"] != rt["call"]:
                 row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "two readers disagree: manual review"
+            if row["call"] in ("Positive", "Negative"):
+                pat, mean = describe_lines(row["call"], row["IgG"], row["IgM"])
+                row["pattern"] = pat
+                if not row["meaning"].startswith(("Line model sees",)):
+                    row["meaning"] = mean
         bc = self.pick(dets, "barcode")
         hw = self.pick(dets, "handwritten_id", cas["box"] if cas else None)
         row["barcode_id"] = self.decode_barcode(img, bc["box"]) if bc else ""
@@ -614,10 +633,6 @@ def final_result(row):
         return "Invalid", "; ".join(["no control line"] + reasons)
     if reasons:
         return "Review", "; ".join(reasons)
-    if d == "Negative":
-        fb = [n for n in ("IgG", "IgM") if row.get(n) in ("faint", "strong")]
-        if fb:
-            return d, "faint " + " / ".join(fb) + " band visible, below the Positive threshold; specimen ID verified"
     return d, "line result clear and specimen ID verified"
 
 
