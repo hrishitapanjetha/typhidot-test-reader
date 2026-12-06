@@ -48,7 +48,7 @@ def make_net(kind="r18"):
 
 
 class LineEnsemble:
-    def __init__(self, weights_dir=None, device="cpu", kinds=("eff", "r18"), seeds=(0, 1, 2)):
+    def __init__(self, weights_dir=None, device="cpu", kinds=("eff",), seeds=(0, 1, 2)):
         weights_dir = weights_dir or os.path.join(HERE, "weights")
         self.device = device
         self.nets = []
