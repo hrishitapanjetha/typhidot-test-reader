@@ -7,7 +7,7 @@ import zipfile
 import streamlit as st
 
 from pipeline import TyphidotPipeline
-from report import DISCLAIMER, RESULT_NOTE, VALIDATION_NOTE, VALIDATION_ROWS, VALIDATION_TITLE, annotated_jpeg, build_docx, build_pdf, id_text, lines_text, results_frame, summary_counts
+from report import DISCLAIMER, RESULT_NOTE, annotated_jpeg, build_docx, build_pdf, id_text, lines_text, results_frame, summary_counts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_WEIGHTS = os.path.join(HERE, "typhidot_region_detector.pt")
@@ -119,10 +119,6 @@ with left:
         operator = st.text_input("Prepared by (optional)")
     with st.expander("How a result is decided"):
         st.caption(RESULT_NOTE)
-    with st.expander(VALIDATION_TITLE):
-        for k, v in VALIDATION_ROWS:
-            st.markdown(f"**{k}.** {v}")
-        st.caption(VALIDATION_NOTE)
     st.caption(DISCLAIMER)
 
 if not os.path.exists(weights):

@@ -17,10 +17,3 @@ Research prototype. Every result must be confirmed by trained laboratory staff.
 
 `requirements.txt` installs CPU-only PyTorch; `packages.txt` installs the system libraries for the barcode reader and OpenCV.
 The free tier has about 1 GB of RAM. If the app restarts while loading models, move to a larger host.
-
-## Validation (locked test, 189 photographs never used for training)
-
-- 13.8% sent to Review.
-- Called Positive: 74 of 77 correct (96.1%, 95% CI 89.2 to 98.7).
-- Called Negative: 81 of 86 correct (94.2%, 95% CI 87.1 to 97.5). 5 of 94 Positives (5.3%) were called Negative.
-- Results are against the laboratory's labels and the sample is small. Research prototype, not a clinical validation.

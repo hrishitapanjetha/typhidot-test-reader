@@ -15,18 +15,6 @@ RESULT_NOTE = ("A Positive or Negative is shown only when every check passes: th
                "is verified. Anything else is marked Review with the reason. The tool never forces a Positive or Negative. "
                "It does not check whether the control (C) line is present, so confirm the control line is visible on every result.")
 
-VALIDATION_TITLE = "How accurate is this?"
-VALIDATION_ROWS = [
-    ("Test set", "189 photographs (94 Positive, 95 Negative) that were never used for training, scored once with the settings fixed beforehand."),
-    ("Sent to Review", "13.8% of photographs (26 of 189)."),
-    ("Called Positive", "77 photographs: 74 were Positive and 3 were Negative. Correct 96.1% (95% CI 89.2 to 98.7)."),
-    ("Called Negative", "86 photographs: 81 were Negative and 5 were Positive. Correct 94.2% (95% CI 87.1 to 97.5)."),
-    ("Positives missed", "5 of 94 Positives (5.3%, 95% CI 2.3 to 11.9) were called Negative. These were faint lines."),
-]
-VALIDATION_NOTE = ("Results are against the laboratory's own labels. Some labels may be wrong, and in the fresh set the Positive label was taken from the "
-                   "folder name. The sample is small, so the true rates could be better or worse. A Negative result is not a standalone result: "
-                   "a person must confirm it. This is a research prototype and not a clinical validation.")
-
 
 def lines_text(x):
     if x["call"] == "No window found":
