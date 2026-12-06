@@ -7,7 +7,7 @@ import re
 import cv2
 import numpy as np
 import pandas as pd
-from scipy.ndimage import label, median_filter, uniform_filter1d
+from scipy.ndimage import label
 
 if not getattr(ctypes.util.find_library, "_typhidot_patched", False):
     _orig_find_library = ctypes.util.find_library
@@ -40,25 +40,11 @@ except Exception:
 
 IMG_EXT = (".jpg", ".jpeg", ".png", ".jfif")
 W_STD = 1000
-G_RANGE = (0.17, 0.33)
-M_RANGE = (0.37, 0.63)
-C_MIN = 3.0
-FAINT = 1.2
-CALL_FAINT = 1.6
-STRONG = 3.0
 EDGE_LO = 0.15
 EDGE_HI = 0.85
 BC_ANGLES = (0, 90, 180, 270, 10, -10, 20, -20)
 CONFUSE = str.maketrans({"O": "0", "o": "0", "D": "0", "Q": "0", "I": "1", "l": "1", "|": "1", "i": "1",
                          "Z": "2", "z": "2", "S": "5", "s": "5", "B": "8", "g": "9", "q": "9"})
-
-TABLE = {
-    ("absent", "absent"): ("Negative", "C only: no IgG or IgM line"),
-    ("absent", "present"): ("Positive", "C + IgM: IgM line present"),
-    ("present", "absent"): ("Positive", "C + IgG: IgG line present"),
-    ("present", "present"): ("Positive", "C + IgG + IgM: IgG and IgM lines present"),
-}
-
 
 def digits_of(s):
     return re.sub(r"\D", "", s or "")
@@ -138,127 +124,6 @@ def crop_window(img, box, pad=0.06):
     return cv2.resize(c, (W_STD, int(c.shape[0] * W_STD / c.shape[1])), interpolation=cv2.INTER_CUBIC)
 
 
-def line_scores(crop, return_cx=False):
-    x = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).astype(np.float32)
-    a = cv2.GaussianBlur(x[..., 1], (0, 0), 1.5)
-    L = cv2.GaussianBlur(x[..., 0], (0, 0), 1.5)
-    H, W = a.shape
-    red = a - np.median(a) + 0.3 * (np.median(L) - L)
-    pc = uniform_filter1d(np.sort(red, 0)[-max(5, H // 4):].mean(0), 15)
-    cx = int(np.argmax(pc[40:W - 40])) + 40
-    col = uniform_filter1d(red[:, max(cx - 6, 0):cx + 7].mean(1), 9)
-    ys = np.where(col > col.max() * 0.5)[0]
-    y0, y1 = int(ys.min()), int(ys.max())
-    m = int(0.15 * (y1 - y0))
-    y0, y1 = y0 + m, y1 - m
-    if y1 - y0 < 8:
-        y0, y1 = max(y0 - 4, 0), y1 + 4
-    band = uniform_filter1d(a[y0:y1 + 1, :].mean(0), 9)
-    p = band - median_filter(band, size=201, mode="nearest")
-    bandr = uniform_filter1d(red[y0:y1 + 1, :].mean(0), 9)
-    pr = bandr - median_filter(bandr, size=201, mode="nearest")
-    d = 1 if cx < W / 2 else -1
-
-    def peak(lo_f, hi_f, prof):
-        lo, hi = sorted([int(cx + d * lo_f * W), int(cx + d * hi_f * W)])
-        lo, hi = max(lo, 40), min(hi, W - 40)
-        if hi <= lo:
-            return 0.0
-        i = int(np.argmax(prof[lo:hi])) + lo
-        flank = np.r_[prof[max(i - 80, 0):max(i - 30, 0)], prof[i + 30:i + 80]]
-        return float(prof[i] - np.median(flank))
-
-    out = (peak(-0.01, 0.01, pr), peak(*G_RANGE, p), peak(*M_RANGE, p))
-    return out + (cx / W,) if return_cx else out
-
-
-THR_K = 2.0
-THR_COV = 0.5
-THR_G = (0.12, 0.38)
-THR_M = (0.32, 0.68)
-THR_FAINT = 1.5
-THR_STRONG = 4.0
-THR_C_MIN = 3.0
-
-
-def line_scores_thresh(crop):
-    x = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).astype(np.float32)
-    a = cv2.GaussianBlur(x[..., 1], (0, 0), 1.2)
-    L = cv2.GaussianBlur(x[..., 0], (0, 0), 1.2)
-    red = a - np.median(a) + 0.3 * (np.median(L) - L)
-    H, W = red.shape
-    c = red[int(0.2 * H):int(0.8 * H)]
-    R = c - median_filter(c, size=(1, 151), mode="nearest")
-    sigma = max(1.4826 * np.median(np.abs(R - np.median(R))), 0.25)
-    mask = R > THR_K * sigma
-    cov = uniform_filter1d(mask.mean(0), 3)
-    lab, n = label(cov >= THR_COV)
-    cands = []
-    for i in range(1, n + 1):
-        xs = np.where(lab == i)[0]
-        if len(xs) < 3 or len(xs) > 60 or not (20 < xs.mean() < W - 20):
-            continue
-        cands.append((float(xs.mean()), float(R[:, xs].mean() / sigma)))
-    if not cands:
-        return 0.0, 0.0, 0.0
-    cx, cs = max(cands, key=lambda t: t[1])
-    d = 1 if cx < W / 2 else -1
-
-    def best(rng):
-        lo, hi = sorted([cx + d * rng[0] * W, cx + d * rng[1] * W])
-        v = [s for x_, s in cands if lo <= x_ <= hi and x_ != cx]
-        return max(v) if v else 0.0
-
-    return cs, best(THR_G), best(THR_M)
-
-
-def interpret_thresh(cs, g, m):
-    gg = "strong" if g >= THR_STRONG else ("faint" if g >= THR_FAINT else "absent")
-    mg = "strong" if m >= THR_STRONG else ("faint" if m >= THR_FAINT else "absent")
-    if cs < THR_C_MIN:
-        return {"call": "Invalid", "pattern": "no C line", "IgG": gg, "IgM": mg}
-    parts = ["C"] + [n_ for n_, v in (("IgG", gg), ("IgM", mg)) if v != "absent"]
-    return {"call": "Positive" if len(parts) > 1 else "Negative", "pattern": " + ".join(parts), "IgG": gg, "IgM": mg}
-
-
-def grade(v, faint_cut=None):
-    cut = FAINT if faint_cut is None else faint_cut
-    return "strong" if v >= STRONG else ("faint" if v >= cut else "absent")
-
-
-def describe_lines(call, igg, igm):
-    def lab(n, v):
-        return ("faint " + n) if v == "faint" else n
-    seen = [(n, v) for n, v in (("IgG", igg), ("IgM", igm)) if v in ("faint", "strong")]
-    names = " + ".join(lab(n, v) for n, v in seen)
-    if call == "Negative":
-        return "C only", "C only: no IgG or IgM line"
-    if call == "Positive":
-        if not seen:
-            return "C + antibody line (IgG / IgM not separated)", "Line model sees an antibody line, IgG or IgM not separated: check the window"
-        return "C + " + names, "Antibody line present: " + " + ".join(n for n, _ in seen)
-    return None, None
-
-
-def interpret(c_score, g_score, m_score):
-    gg, mg = grade(g_score), grade(m_score)
-    if c_score < C_MIN:
-        return {"call": "Invalid", "decision": "Invalid", "pattern": "no C line", "meaning": "Control line missing, test not valid, repeat",
-                "IgG": gg, "IgM": mg, "faint": False}
-    cg, cm = grade(g_score, CALL_FAINT), grade(m_score, CALL_FAINT)
-    key = ("absent" if cg == "absent" else "present", "absent" if cm == "absent" else "present")
-    call, meaning = TABLE[key]
-    parts = ["C"] + [n for n, v in (("IgG", gg), ("IgM", mg)) if v != "absent"]
-    faint = "faint" in (gg, mg)
-    if "strong" in (gg, mg):
-        decision = "Positive"
-    elif faint:
-        decision = "Review"
-    else:
-        decision = "Negative"
-    return {"call": call, "decision": decision, "pattern": " + ".join(parts) + (" (faint)" if faint else ""), "meaning": meaning,
-            "IgG": gg, "IgM": mg, "faint": faint}
-
 
 class TyphidotPipeline:
     def __init__(self, detector_path, use_trocr=False, trocr_path="microsoft/trocr-base-handwritten", conf=0.25, imgsz=1024, hw_backend=None, line_backend=None, hw_weights_dir=None):
@@ -282,7 +147,7 @@ class TyphidotPipeline:
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
             self.crnn = CrnnEnsemble(weights_dir=hw_weights_dir, device=self.device)
         self.line_net = None
-        if line_backend == "cnn":
+        if line_backend != "none":
             import sys
             import torch
             here = os.path.dirname(os.path.abspath(__file__))
@@ -469,8 +334,8 @@ class TyphidotPipeline:
         fname = os.path.basename(path)
         m = re.match(r"(\d{6,9})", fname)
         fid = m.group(1) if m else ""
-        row = {"file": fname, "filename_id": fid, "call": "No window found", "decision": "Review", "pattern": "", "meaning": "", "IgG": "", "IgM": "",
-               "cnn_p": np.nan, "call_rule": "", "decision_rule": "", "call_thr": "", "pattern_thr": "", "C_thr": np.nan, "IgG_thr": np.nan, "IgM_thr": np.nan, "C_score": np.nan, "IgG_score": np.nan, "IgM_score": np.nan, "window_conf": np.nan, "flag": "",
+        row = {"file": fname, "filename_id": fid, "call": "No window found", "decision": "Review", "pattern": "", "meaning": "", 
+               "cnn_p": np.nan, "window_conf": np.nan, "flag": "",
                "barcode_id": "", "handwritten_id": "", "hw_conf": np.nan, "hw_unanimous": "", "hw_reads": "", "n_windows": 0, "n_cassettes": 0, "n_cards": 0, "hw_boxes": 0, "id_check": "", "id_note": "", "id_decision": "", "specimen_id": "", "specimen_id_source": "", "needs_review": True, "final_result": "Review", "final_reason": "", "win_sat": np.nan, "win_bright": np.nan, "win_blur": np.nan, "win_ink": np.nan, "quality_note": ""}
         if img is None:
             row["flag"] = "unreadable image"
@@ -502,47 +367,28 @@ class TyphidotPipeline:
             row.update({"win_sat": round(sat, 3), "win_bright": round(bright, 1), "win_blur": round(blur, 4), "win_ink": round(window_ink(crop_window(img, win["box"])), 4), "quality_note": "; ".join(qnotes)})
             if qnotes:
                 row["flag"] = "photo quality: " + ", ".join(qnotes)
-            cs, g, mm, cxf = line_scores(crop_window(img, win["box"]), return_cx=True)
-            r = interpret(cs, g, mm)
-            row.update({"call": r["call"], "decision": r["decision"], "pattern": r["pattern"], "meaning": r["meaning"], "IgG": r["IgG"], "IgM": r["IgM"],
-                        "C_score": round(cs, 2), "IgG_score": round(g, 2), "IgM_score": round(mm, 2), "window_conf": round(win["conf"], 2)})
-            if r["faint"]:
-                row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "faint line: manual review"
+            wcrop = crop_window(img, win["box"])
+            cxf = self.line_net.control_position(wcrop)
+            row["window_conf"] = round(win["conf"], 2)
             if rotated:
                 row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "photo " + rotated + " to find the window"
-            if self.line_net is not None:
-                row["call_rule"], row["decision_rule"] = row["call"], row["decision"]
-                pp = self.line_net.prob_positive(crop_window(img, win["box"]))
-                row["cnn_p"] = round(pp, 3)
-                if r["decision"] != "Invalid":
-                    cd = self.line_net.decide(pp)
-                    row["call"] = "Positive" if pp >= 0.5 else "Negative"
-                    if cd == "Review":
-                        row["decision"] = "Review"
-                        row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "line model uncertain: manual review"
-                    elif r["decision"] in ("Positive", "Negative") and r["decision"] != cd:
-                        row["decision"] = "Review"
-                        row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "line model and profile reader disagree: manual review"
-                    else:
-                        row["decision"] = cd
-                    if row["call"] == "Positive" and r["call"] == "Negative":
-                        row["meaning"] = "Line model sees an antibody line, IgG or IgM not separated: check the window"
-                    elif row["call"] == "Negative" and r["call"] == "Positive":
-                        row["meaning"] = "Line model sees no clear antibody line, profile reader did: check the window"
+            pp = self.line_net.prob_positive(wcrop)
+            row["cnn_p"] = round(pp, 3)
+            cd = self.line_net.decide(pp)
+            row["call"] = "Positive" if pp >= 0.5 else "Negative"
+            row["decision"] = cd
+            if cd == "Review":
+                row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "line model uncertain: manual review"
             if cxf < EDGE_LO or cxf > EDGE_HI:
                 row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "control line found near the strip edge: check the window"
                 if row["decision"] in ("Positive", "Negative"):
                     row["decision"] = "Review"
-            tc, tg, tm = line_scores_thresh(crop_window(img, win["box"]))
-            rt = interpret_thresh(tc, tg, tm)
-            row.update({"call_thr": rt["call"], "pattern_thr": rt["pattern"], "C_thr": round(tc, 2), "IgG_thr": round(tg, 2), "IgM_thr": round(tm, 2)})
-            if row["call"] != rt["call"]:
-                row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "two readers disagree: manual review"
-            if row["call"] in ("Positive", "Negative"):
-                pat, mean = describe_lines(row["call"], row["IgG"], row["IgM"])
-                row["pattern"] = pat
-                if not row["meaning"].startswith(("Line model sees",)):
-                    row["meaning"] = mean
+            if cd == "Positive":
+                row["pattern"], row["meaning"] = "Antibody line seen (IgG / IgM not separated)", "Line model sees an antibody line; IgG or IgM not separated"
+            elif cd == "Negative":
+                row["pattern"], row["meaning"] = "No antibody line seen", "Line model sees no antibody line"
+            else:
+                row["pattern"], row["meaning"] = "Line model unsure", "Line model is unsure: check the window"
         bc = self.pick(dets, "barcode")
         hw = self.pick(dets, "handwritten_id", cas["box"] if cas else None)
         row["barcode_id"] = self.decode_barcode(img, bc["box"]) if bc else ""
@@ -560,7 +406,7 @@ class TyphidotPipeline:
         if row["n_cards"] > 1:
             row["decision"] = "Review"
             row["flag"] = (row["flag"] + "; " if row["flag"] else "") + "several cards in the photo: check which card was read"
-        row["needs_review"] = row["decision"] in ("Review", "Invalid") or not row["id_decision"].startswith(("AUTO", "BARCODE"))
+        row["needs_review"] = row["decision"] == "Review" or not row["id_decision"].startswith(("AUTO", "BARCODE"))
         row["final_result"], row["final_reason"] = final_result(row)
         self.last = {"img": img, "dets": dets, "win": win, "cas": cas, "bc": bc, "hw": hw}
         if draw:
@@ -610,14 +456,8 @@ def final_result(row):
         reasons.append("no result window found")
     elif d == "Review":
         p = row.get("cnn_p")
-        if p == p and p is not None and 0.35 <= p <= 0.65:
+        if p == p and p is not None and 0.05 < p < 0.95:
             reasons.append("image model unsure")
-        elif row.get("decision_rule") == "Review":
-            reasons.append("faint or unclear line")
-        elif row.get("call_rule") and row.get("call_rule") != row.get("call"):
-            reasons.append("two line readers disagree")
-        else:
-            reasons.append("line result not clear")
     if "glare or overexposed window" in row.get("quality_note", ""):
         reasons.append("glare or overexposed window")
     if "control line found near the strip edge" in row["flag"]:
@@ -626,11 +466,6 @@ def final_result(row):
         reasons.append("several cards in the photo")
     if not row["id_decision"].startswith(("AUTO", "BARCODE")):
         reasons.append(ID_REASON.get(row["id_decision"], "specimen ID not verified"))
-    if d == "Invalid" and row["call"] != "No window found":
-        ink = row.get("win_ink")
-        if ink == ink and ink is not None and ink >= INK_MAX:
-            return "Review", "; ".join(["control line not found, handwriting over the window: check the card"] + reasons)
-        return "Invalid", "; ".join(["no control line"] + reasons)
     if reasons:
         return "Review", "; ".join(reasons)
     return d, "line result clear and specimen ID verified"

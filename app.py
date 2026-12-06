@@ -7,7 +7,7 @@ import zipfile
 import streamlit as st
 
 from pipeline import TyphidotPipeline
-from report import DISCLAIMER, RESULT_NOTE, annotated_jpeg, build_docx, build_pdf, id_text, lines_text, results_frame, summary_counts
+from report import DISCLAIMER, RESULT_NOTE, VALIDATION_NOTE, VALIDATION_ROWS, VALIDATION_TITLE, annotated_jpeg, build_docx, build_pdf, id_text, lines_text, results_frame, summary_counts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_WEIGHTS = os.path.join(HERE, "typhidot_region_detector.pt")
@@ -54,7 +54,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]{border-radius:12px}
 st.markdown(STYLE, unsafe_allow_html=True)
 
 RES_CLASS = {"Positive": "pos", "Negative": "neg", "Invalid": "inv", "Review": "rev"}
-FILTERS = ["All", "Positive", "Negative", "Review", "Invalid"]
+FILTERS = ["All", "Positive", "Negative", "Review"]
 
 CODE_VERSION = max(os.path.getmtime(os.path.join(HERE, f)) for f in ("pipeline.py", "report.py", "app.py"))
 
@@ -72,7 +72,7 @@ def show_details(r):
     a, b = st.columns([3, 2])
     a.image(r["rgb"], caption="Photograph with detected regions", width="stretch")
     if r["window"] is not None:
-        a.image(r["window"], caption="Result window as read (C, IgG, IgM)", width="stretch")
+        a.image(r["window"], caption="Result window as read", width="stretch")
     b.markdown(f'<div class="fact"><span>Lines seen</span><span>{lines_text(x)}</span></div>'
                f'<div class="fact"><span>Specimen ID</span><span>{id_text(x)}</span></div>'
                f'<div class="fact"><span>Barcode</span><span>{x["barcode_id"] or "not read"}</span></div>'
@@ -87,7 +87,7 @@ def show_details(r):
 
 
 st.markdown("""<div class="topbar"><h1>Typhidot <span>IgM/IgG</span> Test Reader</h1>
-<div class="flow"><i><b>1</b> Find card</i><i><b>2</b> Read C, IgG, IgM</i><i><b>3</b> Verify specimen ID</i><i><b>4</b> One result</i></div></div>""", unsafe_allow_html=True)
+<div class="flow"><i><b>1</b> Find card</i><i><b>2</b> Read result lines</i><i><b>3</b> Verify specimen ID</i><i><b>4</b> One result</i></div></div>""", unsafe_allow_html=True)
 
 left, right = st.columns([1, 2.3], gap="large")
 run_items = None
@@ -119,6 +119,10 @@ with left:
         operator = st.text_input("Prepared by (optional)")
     with st.expander("How a result is decided"):
         st.caption(RESULT_NOTE)
+    with st.expander(VALIDATION_TITLE):
+        for k, v in VALIDATION_ROWS:
+            st.markdown(f"**{k}.** {v}")
+        st.caption(VALIDATION_NOTE)
     st.caption(DISCLAIMER)
 
 if not os.path.exists(weights):
@@ -155,7 +159,7 @@ with right:
         st.markdown('<div class="empty"><b>No results yet</b>Pick photographs on the left and press Analyse.</div>', unsafe_allow_html=True)
     else:
         c = summary_counts(results)
-        st.markdown('<div class="kpis">' + "".join(f'<div class="kpi {k}"><div class="n">{c[v]}</div><div class="l">{t}</div></div>' for k, v, t in [("all", "photos", "Photos"), ("pos", "positive", "Positive"), ("neg", "negative", "Negative"), ("inv", "invalid", "Invalid"), ("rev", "review", "Review")]) + '</div>', unsafe_allow_html=True)
+        st.markdown('<div class="kpis">' + "".join(f'<div class="kpi {k}"><div class="n">{c[v]}</div><div class="l">{t}</div></div>' for k, v, t in [("all", "photos", "Photos"), ("pos", "positive", "Positive"), ("neg", "negative", "Negative"), ("rev", "review", "Review")]) + '</div>', unsafe_allow_html=True)
         if c["review"] or c["invalid"]:
             st.warning(f"{c['review'] + c['invalid']} photograph(s) need a person to check them.")
 

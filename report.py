@@ -11,16 +11,27 @@ DISCLAIMER = ("This report was produced by an AI-assisted image reading tool. It
               "It is not a clinical validation or an authorization for autonomous diagnostic use.")
 
 RESULT_NOTE = ("A Positive or Negative is shown only when every check passes: the result window is found, one card is in the photograph, "
-               "the line readers agree and are sure, and the specimen ID is verified. Anything else is marked Review with the reason. "
-               "The tool never forces a Positive or Negative. Invalid means the control line (C) was not found.")
+               "the image model is very sure of the line result (score 0.95 or above for Positive, 0.05 or below for Negative), and the specimen ID "
+               "is verified. Anything else is marked Review with the reason. The tool never forces a Positive or Negative. "
+               "It does not check whether the control (C) line is present, so confirm the control line is visible on every result.")
+
+VALIDATION_TITLE = "How accurate is this?"
+VALIDATION_ROWS = [
+    ("Test set", "189 photographs (94 Positive, 95 Negative) that were never used for training, scored once with the settings fixed beforehand."),
+    ("Sent to Review", "16.9% of photographs (32 of 189)."),
+    ("Called Positive", "74 photographs: 73 were Positive and 1 was Negative. Correct 98.6% (95% CI 92.7 to 99.8)."),
+    ("Called Negative", "83 photographs: 78 were Negative and 5 were Positive. Correct 94.0% (95% CI 86.7 to 97.4)."),
+    ("Positives missed", "5 of 94 Positives (5.3%, 95% CI 2.3 to 11.9) were called Negative. These were faint lines."),
+]
+VALIDATION_NOTE = ("Results are against the laboratory's own labels. Some labels may be wrong, and in the fresh set the Positive label was taken from the "
+                   "folder name. The sample is small, so the true rates could be better or worse. A Negative result is not a standalone result: "
+                   "a person must confirm it. This is a research prototype and not a clinical validation.")
 
 
 def lines_text(x):
     if x["call"] == "No window found":
         return "result window not found"
-    if x["decision"] == "Invalid":
-        return "C line not found"
-    return x["pattern"] or "C only"
+    return x["pattern"] or "not read"
 
 
 def id_text(x):
@@ -107,8 +118,8 @@ def build_docx(results, title=TITLE, operator=""):
 
     c = summary_counts(results)
     heading("1. Summary")
-    doc.add_paragraph(f"{c['photos']} photograph(s) were analysed: {c['positive']} positive, {c['negative']} negative, {c['invalid']} invalid and "
-                      f"{c['review']} marked for review. Photographs marked review or invalid need a person to check them before a result is used.")
+    doc.add_paragraph(f"{c['photos']} photograph(s) were analysed: {c['positive']} positive, {c['negative']} negative and "
+                      f"{c['review']} marked for review. Photographs marked review need a person to check them before a result is used.")
     doc.add_paragraph(RESULT_NOTE)
     t = doc.add_table(rows=1, cols=5)
     t.style = "Table Grid"
@@ -174,8 +185,8 @@ def build_pdf(results, title=TITLE, operator=""):
         story.append(Paragraph(f"Prepared by: {operator}", cen))
     c = summary_counts(results)
     story += [Paragraph("1. Summary", h1),
-              Paragraph(f"{c['photos']} photograph(s) were analysed: {c['positive']} positive, {c['negative']} negative, {c['invalid']} invalid and "
-                        f"{c['review']} marked for review. Photographs marked review or invalid need a person to check them before a result is used.", body),
+              Paragraph(f"{c['photos']} photograph(s) were analysed: {c['positive']} positive, {c['negative']} negative and "
+                        f"{c['review']} marked for review. Photographs marked review need a person to check them before a result is used.", body),
               Spacer(1, 4), Paragraph(RESULT_NOTE, small), Spacer(1, 8)]
     data = [["File", "Result", "Lines seen", "Specimen ID", "Reason"]]
     for r in results:
